@@ -1,14 +1,16 @@
 {
-    "domain": "toyama",
-    "name": "Toyama Smart Switches",
-    "version": "0.1.1",
-    "integration_type": "device",
-    "config_flow": false,
-    "single_config_entry": true,
-    "iot_class": "local_push",
-    "requirements": [
-        "toyama_api @ git+https://github.com/prasannareddych/toyama-api"
-
-    ],
-    "zeroconf":["_toyama._tcp.local."]
-}  
+  "domain": "toyama",
+  "name": "Toyama Smart Switches",
+  "codeowners": ["@prasannareddych"],
+  "config_flow": true,
+  "documentation": "https://github.com/prasannareddych/ha-toyama",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/prasannareddych/ha-toyama/issues",
+  "requirements": [
+    "toyama_api @ git+https://github.com/prasannareddych/toyama-api@68fb3060997551ac04e63b9eb2830c6441ca2205"
+  ],
+  "single_config_entry": true,
+  "version": "0.2.0",
+  "zeroconf": ["_toyama._tcp.local."]
+}

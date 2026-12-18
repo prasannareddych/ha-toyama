@@ -1,13 +1,30 @@
 {
-    "config": {
-        "step": {
-            "user": {
-                "description": "Please enter WizHom credentials",
-                "data": {
-                    "username": "email id",
-                    "password": "password"
-                }
-            }
+  "config": {
+    "step": {
+      "user": {
+        "description": "Please enter WizHom credentials",
+        "data": {
+          "username": "Email ID",
+          "password": "Password",
+          "host": "Gateway IP address"
         }
+      },
+      "reconfigure": {
+        "description": "Refresh Toyama devices from WizHom or update the gateway IP address.",
+        "data": {
+          "host": "Gateway IP address",
+          "username": "Email ID",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid WizHom username or password.",
+      "no_devices": "No Toyama devices were found for this account.",
+      "unknown": "Unexpected error occurred while connecting to Toyama."
+    },
+    "abort": {
+      "reconfigure_successful": "Toyama configuration and devices were updated."
     }
+  }
 }

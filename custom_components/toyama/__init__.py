@@ -1,14 +1,16 @@
-"""Toyama World Integration"""
+"""Toyama World Integration."""
 from __future__ import annotations
+
 import asyncio
 import logging
-from typing import Any, Dict
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.typing import ConfigType
 
-from .const import DOMAIN, PLATFORMS, DISCOVERY_SERVICE_NAME
+from .const import DOMAIN, PLATFORMS
 from .controller import ToyamaController
 
 _LOGGER = logging.getLogger(__name__)
@@ -25,41 +27,43 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     controller = ToyamaController(hass, entry)
     hass.data[DOMAIN] = controller
 
-    async def stop_toyama_controller(event):
+    async def stop_toyama_controller(event) -> None:
         """Stop the Toyama controller on Home Assistant shutdown."""
         await controller.stop()
 
-    hass.bus.async_listen_once("homeassistant_stop", stop_toyama_controller)
+    entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, stop_toyama_controller)
+    )
     await controller.setup_devices()
 
-    # Forward the entry setup to the platforms defined in const.PLATFORMS
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # Clean up legacy 3-tuple device identifiers left behind by 0.1.x
+    dev_reg = dr.async_get(hass)
+    for device_entry in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
+        if any(
+            ident[0] == DOMAIN and len(ident) != 2
+            for ident in device_entry.identifiers
+        ):
+            _LOGGER.info("Removing legacy Toyama device %s", device_entry.id)
+            dev_reg.async_remove_device(device_entry.id)
+
     try:
-        await controller.gateway_handler.request_all_devices_status()
+        if controller.gateway_handler:
+            await controller.gateway_handler.request_all_devices_status()
     except asyncio.TimeoutError:
         _LOGGER.error("Toyama devices status request failed.")
-        
+
     _LOGGER.debug("Toyama component setup complete.")
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
-    controller = hass.data.get(DOMAIN)
-    await controller.stop()
-    controller.cancel_ip_check()
-    hass.data.pop(DOMAIN)
-
-    unload_success = True
-    for platform in PLATFORMS:
-        if not await hass.config_entries.async_forward_entry_unload(entry, platform):
-            unload_success = False
-
-    _LOGGER.debug("Toyama component unloaded.")
-    return unload_success
-
-
-async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload the config entry when it changed."""
-    _LOGGER.error("Reloading the entry")
-    await hass.config_entries.async_reload(entry.entry_id)
+    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unload_ok:
+        controller = hass.data.pop(DOMAIN, None)
+        if controller is not None:
+            await controller.stop()
+        _LOGGER.debug("Toyama component unloaded.")
+    return unload_ok

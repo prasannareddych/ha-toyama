@@ -1,34 +1,37 @@
+"""Fan platform for Toyama integration."""
 import logging
+from typing import Optional
 
 from homeassistant.components.fan import FanEntity, FanEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-
-from .const import DOMAIN, MANUFACTURER, MODEL, VERSION
 from toyama_api.gateway import SPEED_MAP, GatewayDevice
 
-_LOGGER = logging.getLogger(__name__)
+from .const import DOMAIN
+from .entity import ToyamaEntity
 
+_LOGGER = logging.getLogger(__name__)
 
 SPEED_MAP_REVERSED = {v: k for k, v in SPEED_MAP.items()}
 
 
-async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, async_add_entities: AddEntitiesCallback):
+async def async_setup_entry(
+    hass: HomeAssistant,
+    config_entry: ConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
     """Set up the Toyama fans."""
     controller = hass.data.get(DOMAIN)
     if not controller:
         _LOGGER.error("Toyama controller not found.")
         return
     devices = controller.devices
-    fans = [
-        ToyamaFan(device) for device in devices if device.is_fan
-    ]
-    async_add_entities(fans, update_before_add=True)
+    fans = [ToyamaFan(device) for device in devices if device.is_fan]
+    async_add_entities(fans)
 
 
-class ToyamaFan(FanEntity):
+class ToyamaFan(ToyamaEntity, FanEntity):
     """Representation of a Toyama Fan."""
 
     _attr_supported_features = (
@@ -37,86 +40,64 @@ class ToyamaFan(FanEntity):
         | FanEntityFeature.TURN_OFF
     )
 
-    def __init__(self, device: GatewayDevice):
+    def __init__(self, device: GatewayDevice) -> None:
         """Initialize the fan."""
-        self._device = device
-        self._device.set_callback(self._handle_update)
-        self.last_state = None
-        self.entity_id = f"fan.{device.room}.{device.name}"
-
-    @property
-    def device_info(self) -> DeviceInfo:
-        """Return device information."""
-        return DeviceInfo(
-            name=self._device.name,
-            manufacturer=MANUFACTURER,
-            model=MODEL,
-            sw_version=VERSION,
-            suggested_area=self._device.room,
-            identifiers={
-                (
-                    DOMAIN,
-                    self._device.room,
-                    self._device.name,
-                )
-            },
-        )
-
-    @property
-    def unique_id(self) -> str:
-        """Return unique id."""
-        return self._device.unique_id
-
-    @property
-    def name(self) -> str:
-        """Return the name of the fan."""
-        return self._device.name
-
-    @property
-    def available(self) -> bool:
-        """Return if the fan entity is available."""
-        return self._device.gateway_handler.connected
+        super().__init__(device)
+        self.last_state: Optional[int] = None
 
     @property
     def is_on(self) -> bool:
         """Return true if the fan is on."""
-        return self._device.state > 0
+        return bool(self._device.state and self._device.state > 0)
 
     @property
     def percentage(self) -> int:
         """Return the current speed percentage of the fan."""
-        # Assuming the state is a value from 0-100 representing speed percentage
-        return self._device.state
+        return self._device.state or 0
 
-    async def async_turn_on(self, preset_mode: str = None, percentage: int = None, **kwargs):
+    async def async_turn_on(
+        self,
+        percentage: Optional[int] = None,
+        preset_mode: Optional[str] = None,
+        **kwargs,
+    ) -> None:
         """Turn the fan on."""
-        updated = False
-        if percentage:
-            updated = await self.async_set_percentage(percentage)
+        if percentage is not None:
+            updated = await self._set_speed_percentage(percentage)
         elif self.last_state:
             updated = await self._device.set_speed(self.last_state)
         else:
             updated = await self._device.on()
         if not updated:
-            _LOGGER.error(f"Failed to turn on fan {self._device.name}")
+            _LOGGER.error("Failed to turn on fan %s", self._device.name)
 
-    async def async_turn_off(self, **kwargs):
+    async def async_turn_off(self, **kwargs) -> None:
         """Turn the fan off."""
         self.last_state = self._device.state
         if not await self._device.off():
-            _LOGGER.error(f"Failed to turn off fan {self._device.name}")
+            _LOGGER.error("Failed to turn off fan %s", self._device.name)
 
-    async def async_set_percentage(self, percentage: int):
+    async def async_set_percentage(self, percentage: int) -> None:
         """Set the speed percentage of the fan."""
-        value = max(
-            (key for key in SPEED_MAP if key <= percentage), default=0)
-        if not await self._device.set_speed(value):
-            _LOGGER.error(f"Failed to set speed for fan {self._device.name}")
+        if not await self._set_speed_percentage(percentage):
+            _LOGGER.error("Failed to set speed for fan %s", self._device.name)
 
-    def _handle_update(self, new_state):
+    async def _set_speed_percentage(self, percentage: int) -> bool:
+        """Map percentage to device speed and send update."""
+        value = max((key for key in SPEED_MAP if key <= percentage), default=0)
+        return bool(await self._device.set_speed(value))
+
+    def _handle_update(self, new_state) -> None:
         """Handle state updates from the device."""
-        new_state = SPEED_MAP_REVERSED[new_state]
-        if self._device.state != new_state:
-            self._device.state = new_state
-            _LOGGER.debug(f"{self._device.name} changed state to {self._device.state}")
+        mapped_state = SPEED_MAP_REVERSED.get(new_state)
+        if mapped_state is None:
+            _LOGGER.warning(
+                "Received unknown fan state %s for %s", new_state, self._device.name
+            )
+            return
+        if self._device.state != mapped_state:
+            self._device.state = mapped_state
+            _LOGGER.debug(
+                "%s changed state to %s", self._device.name, self._device.state
+            )
             self.async_write_ha_state()
