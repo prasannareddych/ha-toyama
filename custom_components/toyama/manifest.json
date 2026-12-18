@@ -8,7 +8,7 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/prasannareddych/ha-toyama/issues",
   "requirements": [
-    "toyama_api @ git+https://github.com/prasannareddych/toyama-api@68fb3060997551ac04e63b9eb2830c6441ca2205"
+    "git+https://github.com/prasannareddych/toyama-api@68fb3060997551ac04e63b9eb2830c6441ca2205#egg=toyama_api"
   ],
   "single_config_entry": true,
   "version": "0.2.0",
